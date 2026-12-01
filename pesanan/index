@@ -1,0 +1,142 @@
+<?php
+/**
+ * READ — Halaman daftar pesanan.
+ *
+ * Menampilkan seluruh pesanan beserta nama cabang, nama pelanggan,
+ * jumlah item, dan total harga. Total dihitung di dalam query karena
+ * /total_harga adalah atribut turunan yang tidak disimpan sebagai kolom.
+ */
+require_once __DIR__ . '/../config/db.php';
+
+// ------------------------------------------------------------------ Filter
+$cariStatus = $_GET['status'] ?? '';
+$cariTeks   = trim($_GET['q'] ?? '');
+
+$sql = "SELECT  p.id_pesanan,
+                p.waktu_pesan,
+                p.status,
+                p.tipe_pesanan,
+                c.nama_cabang,
+                COALESCE(pl.nama, '(tanpa pelanggan)') AS nama_pelanggan,
+                COUNT(dp.no_item)                              AS jumlah_item,
+                COALESCE(SUM(dp.jumlah * dp.harga_satuan), 0)  AS total_harga
+        FROM PESANAN p
+        JOIN CABANG c        ON p.id_cabang    = c.id_cabang
+        LEFT JOIN PELANGGAN pl ON p.id_pelanggan = pl.id_pelanggan
+        LEFT JOIN DETAIL_PESANAN dp ON p.id_pesanan = dp.id_pesanan
+        WHERE 1 = 1";
+
+$param = [];
+
+if ($cariStatus !== '' && in_array($cariStatus, STATUS_PESANAN, true)) {
+    $sql .= " AND p.status = :status";
+    $param[':status'] = $cariStatus;
+}
+
+if ($cariTeks !== '') {
+    $sql .= " AND (p.id_pesanan ILIKE :cari OR pl.nama ILIKE :cari OR c.nama_cabang ILIKE :cari)";
+    $param[':cari'] = '%' . $cariTeks . '%';
+}
+
+$sql .= " GROUP BY p.id_pesanan, p.waktu_pesan, p.status, p.tipe_pesanan,
+                   c.nama_cabang, pl.nama
+          ORDER BY p.waktu_pesan DESC, p.id_pesanan DESC";
+
+$stmt = $pdo->prepare($sql);
+$stmt->execute($param);
+$daftar = $stmt->fetchAll();
+
+$judul = 'Daftar Pesanan';
+$basis = '..';
+require_once __DIR__ . '/../layout/header.php';
+?>
+
+<div class="kepala">
+  <div>
+    <h1>Daftar Pesanan</h1>
+    <p class="keterangan">
+      <?= count($daftar) ?> pesanan ditampilkan. Total harga dihitung dari detail pesanan.
+    </p>
+  </div>
+  <a class="tombol tombol-utama" href="create.php">+ Tambah Pesanan</a>
+</div>
+
+<form class="kartu" method="get" action="index.php">
+  <div class="baris" style="margin-bottom:0">
+    <div class="bidang">
+      <label for="q">Cari</label>
+      <input type="text" id="q" name="q" value="<?= e($cariTeks) ?>"
+             placeholder="Nomor pesanan, nama pelanggan, atau cabang">
+    </div>
+    <div class="bidang">
+      <label for="status">Status</label>
+      <select id="status" name="status">
+        <option value="">Semua status</option>
+        <?php foreach (STATUS_PESANAN as $s): ?>
+          <option value="<?= e($s) ?>" <?= $cariStatus === $s ? 'selected' : '' ?>><?= e($s) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+  </div>
+  <div class="aksi-form">
+    <button type="submit" class="tombol tombol-utama">Terapkan</button>
+    <a class="tombol" href="index.php">Atur ulang</a>
+  </div>
+</form>
+
+<div class="tabel-bungkus">
+  <table>
+    <thead>
+      <tr>
+        <th>No. Pesanan</th>
+        <th>Waktu</th>
+        <th>Cabang</th>
+        <th>Pelanggan</th>
+        <th>Tipe</th>
+        <th>Status</th>
+        <th class="angka-kanan">Item</th>
+        <th class="angka-kanan">Total</th>
+        <th class="angka-kanan">Aksi</th>
+      </tr>
+    </thead>
+    <tbody>
+    <?php if (!$daftar): ?>
+      <tr>
+        <td colspan="9" class="kosong">
+          Belum ada pesanan yang cocok. <a href="create.php">Tambah pesanan baru</a>.
+        </td>
+      </tr>
+    <?php else: ?>
+      <?php foreach ($daftar as $row): ?>
+        <tr>
+          <td><b><?= e($row['id_pesanan']) ?></b></td>
+          <td><?= e(date('d/m/Y H:i', strtotime($row['waktu_pesan']))) ?></td>
+          <td><?= e($row['nama_cabang']) ?></td>
+          <td><?= e($row['nama_pelanggan']) ?></td>
+          <td><?= e($row['tipe_pesanan']) ?></td>
+          <td>
+            <span class="lencana l-<?= e(strtolower($row['status'])) ?>">
+              <?= e($row['status']) ?>
+            </span>
+          </td>
+          <td class="angka-kanan"><?= (int) $row['jumlah_item'] ?></td>
+          <td class="angka-kanan"><?= rupiah($row['total_harga']) ?></td>
+          <td>
+            <div class="aksi">
+              <a class="tombol tombol-kecil" href="detail.php?id=<?= urlencode($row['id_pesanan']) ?>">Detail</a>
+              <a class="tombol tombol-kecil" href="edit.php?id=<?= urlencode($row['id_pesanan']) ?>">Edit</a>
+              <a class="tombol tombol-kecil tombol-bahaya"
+                 href="delete.php?id=<?= urlencode($row['id_pesanan']) ?>"
+                 onclick="return confirm('Hapus pesanan <?= e($row['id_pesanan']) ?> beserta seluruh itemnya? Tindakan ini tidak dapat dibatalkan.');">
+                 Hapus
+              </a>
+            </div>
+          </td>
+        </tr>
+      <?php endforeach; ?>
+    <?php endif; ?>
+    </tbody>
+  </table>
+</div>
+
+<?php require_once __DIR__ . '/../layout/footer.php'; ?>
